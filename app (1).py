@@ -25,3 +25,26 @@ db = DBSCAN(eps=10/6371.0, min_samples=10, metric='haversine').fit(np.radians(co
 filt_df['cluster'] = db.labels_
 
 st.map(filt_df)
+st.subheader("Yeni Deprem Verisi Ekle")
+with st.form("deprem_form"):
+  tarih = st.date_input("Tarih")
+  enlem = st.number_input("Enlem", format="%.4f")
+  boylam = st.number_input("Boylam", format="%.4f")
+  buyukluk = st.number_input("Büyüklük", format="%.2f")
+  derinlik = st.number_input("Derinlik (km)", format="%.2f")
+
+  submit_button = st.form_submit_button("Veriyi Kaydet")
+  if submit_button:
+    yeni_veri = pd.DataFrame(
+        [{
+            "tarih": tarih,
+            "enlem": enlem,
+            "boylam": boylam,
+            "büyüklük": buyukluk,
+            "derinlik": derinlik,
+        }]
+    )
+    yeni_veri.to_csv(
+        "islenmis_deprem_verileri.csv", mode="a", header=False, index=False
+    )
+    st.success("Veri başarıyla eklendi!")
