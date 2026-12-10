@@ -79,3 +79,4 @@ if st.sidebar.button("Verileri Şimdi Güncelle"):
 
 if otomatik_cek:
     try:
+        yeni_afad = afad
