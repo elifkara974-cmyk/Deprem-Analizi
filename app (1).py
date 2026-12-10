@@ -76,7 +76,7 @@ if st.sidebar.checkbox("AFAD'dan otomatik veri çek", value=True):
         birlesik = birlesik.drop_duplicates(subset=dup_cols, keep="last")
       df = birlesik
   except Exception as e:
-    st.sidebar.warning(f"AFAD çekilemedi: {e}")
+    st.sidebar.warning("AFAD çekilemedi: " + str(e))
 
 min_mag = st.sidebar.slider(
     "Minimum Büyüklük",
@@ -148,7 +148,7 @@ st.dataframe(
 with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
   st.caption(
       "Her satıra şu sırayla yaz veya yapıştır: tarih, enlem, boylam,"
-      " büyüklük, derinlik (virgül veya noktalı virgül ile ayrılmış)"
+      " büyüklük, derinlik"
   )
   toplu_metin = st.text_area(
       "Deprem Satırları",
@@ -164,14 +164,16 @@ with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
   if st.button("Yapıştırılan Satırları Ekle"):
     eklenen_kayitlar = []
     hatali_satirlar = []
-    for idx, satir in enumerate(toplu_metin.strip().splitlines(), start=1):
+    sira = 0
+    for satir in toplu_metin.strip().splitlines():
       if not satir.strip():
         continue
+      sira += 1
       parcalar = [
           p.strip() for p in satir.replace(";", ",").split(",") if p.strip()
       ]
       if len(parcalar) < 4:
-        hatali_satirlar.append(f"Satır {idx}: eksik alan")
+        hatali_satirlar.append("Satır " + str(sira) + ": eksik alan")
         continue
       try:
         dt_val = pd.to_datetime(parcalar[0], errors="raise")
@@ -189,4 +191,22 @@ with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
         kayit[t_col if t_col else "tarih"] = dt_val if t_col else parcalar[0]
         eklenen_kayitlar.append(kayit)
       except Exception:
-        hatali_satirlar.append(f"Satır {
+        hatali_satirlar.append("Satır " + str(sira) + ": biçim hatası")
+
+    if eklenen_kayitlar:
+      guncel_df = pd.concat(
+          [df, pd.DataFrame(eklenen_kayitlar)], ignore_index=True
+      )
+      guncel_df.to_csv("islenmis_deprem_verileri.csv", index=False)
+      st.cache_data.clear()
+      st.success(str(len(eklenen_kayitlar)) + " satır eklendi.")
+    else:
+      st.warning("Eklenecek geçerli satır bulunamadı.")
+
+    if hatali_satirlar:
+      st.error("Atlanan satırlar: " + " | ".join(hatali_satirlar))
+
+
+
+
+
