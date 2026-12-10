@@ -145,10 +145,48 @@ st.dataframe(
     son_df[g_cols if g_cols else son_df.columns], width="stretch"
 )
 
-st.subheader("Yeni Deprem Verisi Ekle")
 with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
-  if hatali_satirlar:
-    st.error("Atlanan satırlar: " + " | ".join(hatali_satirlar))
-    )
-    st.cache_data.clear()
-    st.success("Yeni deprem verisi kaydedildi.")
+  st.caption(
+      "Her satıra şu sırayla yaz veya yapıştır: tarih, enlem, boylam,"
+      " büyüklük, derinlik (virgül veya noktalı virgül ile ayrılmış)"
+  )
+  toplu_metin = st.text_area(
+      "Deprem Satırları",
+      height=150,
+      placeholder=(
+          "2026-12-10, 38.4200, 27.1400, 3.2, 11.0\n"
+          "2026-12-10, 37.8500, 29.1000, 2.8, 8.5\n"
+          "2026-12-10, 39.1200, 26.8500, 4.1, 14.2\n"
+          "2026-12-10, 38.1000, 28.4000, 2.5, 9.0\n"
+          "2026-12-10, 37.2000, 28.3500, 3.0, 10.4"
+      ),
+  )
+  if st.button("Yapıştırılan Satırları Ekle"):
+    eklenen_kayitlar = []
+    hatali_satirlar = []
+    for idx, satir in enumerate(toplu_metin.strip().splitlines(), start=1):
+      if not satir.strip():
+        continue
+      parcalar = [
+          p.strip() for p in satir.replace(";", ",").split(",") if p.strip()
+      ]
+      if len(parcalar) < 4:
+        hatali_satirlar.append(f"Satır {idx}: eksik alan")
+        continue
+      try:
+        dt_val = pd.to_datetime(parcalar[0], errors="raise")
+        lat_val = float(parcalar[1])
+        lon_val = float(parcalar[2])
+        mag_val = float(parcalar[3])
+        depth_val = float(parcalar[4]) if len(parcalar) >= 5 else np.nan
+
+        kayit = {
+            "latitude": lat_val,
+            "longitude": lon_val,
+            "magnitude": mag_val,
+            "depth": depth_val,
+        }
+        kayit[t_col if t_col else "tarih"] = dt_val if t_col else parcalar[0]
+        eklenen_kayitlar.append(kayit)
+      except Exception:
+        hatali_satirlar.append(f"Satır {
