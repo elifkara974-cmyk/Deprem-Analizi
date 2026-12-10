@@ -146,24 +146,9 @@ st.dataframe(
 )
 
 st.subheader("Yeni Deprem Verisi Ekle")
-with st.form("deprem_form"):
-  tarih = st.date_input("Tarih")
-  enlem = st.number_input("Enlem", format="%.4f")
-  boylam = st.number_input("Boylam", format="%.4f")
-  buyukluk = st.number_input("Büyüklük", format="%.2f")
-  derinlik = st.number_input("Derinlik (km)", format="%.2f")
-  if st.form_submit_button("Veriyi Kaydet"):
-    kayit = {
-        "latitude": enlem,
-        "longitude": boylam,
-        "magnitude": buyukluk,
-        "depth": derinlik,
-    }
-    kayit[t_col if t_col else "tarih"] = (
-        pd.to_datetime(tarih) if t_col else tarih
-    )
-    pd.concat([df, pd.DataFrame([kayit])], ignore_index=True).to_csv(
-        "islenmis_deprem_verileri.csv", index=False
+with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
+  if hatali_satirlar:
+    st.error("Atlanan satırlar: " + " | ".join(hatali_satirlar))
     )
     st.cache_data.clear()
     st.success("Yeni deprem verisi kaydedildi.")
