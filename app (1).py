@@ -7,24 +7,12 @@ from sklearn.cluster import DBSCAN
 import streamlit as st
 
 st.set_page_config(
-    page_title="Ege Bölgesi Deprem Analitiği & CBS", layout="wide"
+    page_title="Ege Bölgesi Sismik CBS ve Analiz", layout="wide"
 )
 
-# Kurumsal Dashboard Başlığı
-st.markdown(
-    """
-    <style>
-    .main { background-color: #0e1117; }
-    .stMetric { background-color: #1e2530; padding: 15px; border-radius: 10px; border: 1px solid #334155; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.title("Ege Bölgesi Deprem Analitik Paneli")
+st.title("Ege Bölgesi Sismik CBS ve Analitik Paneli")
 st.caption(
-    "Veri Kaynağı: AFAD Açık Veri Servisi (Canlı) & Doğrulanmış Yerel CBS"
-    " Arşivi"
+    "Veri Kaynağı: AFAD Canlı Açık Veri Servisi & Doğrulanmış CBS Arşivi"
 )
 
 df = pd.read_csv("islenmis_deprem_verileri.csv")
@@ -81,11 +69,11 @@ def afad_cek():
   return d.dropna(subset=["latitude", "longitude", "magnitude"])
 
 
-st.sidebar.header("CBS Filtreleri")
-if st.sidebar.button("Verileri Yenile"):
+st.sidebar.header("CBS Filtreleme Paneli")
+if st.sidebar.button("Canlı Veriyi Yenile"):
   st.cache_data.clear()
 
-if st.sidebar.checkbox("AFAD Otomatik Senkronizasyon", value=True):
+if st.sidebar.checkbox("AFAD Akışını Senkronize Et", value=True):
   try:
     yeni = afad_cek()
     if not yeni.empty:
@@ -99,7 +87,7 @@ if st.sidebar.checkbox("AFAD Otomatik Senkronizasyon", value=True):
         birlesik = birlesik.drop_duplicates(subset=dup_cols, keep="last")
       df = birlesik
   except Exception as e:
-    st.sidebar.warning("Senkronizasyon uyarısı: " + str(e))
+    st.sidebar.warning("Akış Uyarısı: " + str(e))
 
 mag_series = (
     df["magnitude"].dropna()
@@ -118,7 +106,7 @@ if not mag_series.empty:
 else:
   filt_df = df.dropna(subset=["latitude", "longitude"]).copy()
 
-st.subheader("Aylık Sismik Aktivite")
+st.subheader("Aylık Sismik Aktivite İstatistiği")
 ay_df = monthly_counts.copy()
 ay_col = ay_df.columns[0]
 say_col = ay_df.columns[1] if len(ay_df.columns) > 1 else ay_df.columns[0]
@@ -127,12 +115,13 @@ ay_df[say_col] = pd.to_numeric(ay_df[say_col], errors="coerce")
 ay_df = ay_df.dropna(subset=[say_col]).reset_index(drop=True)
 
 m1, m2, m3 = st.columns(3)
-m1.metric("Toplam Kayıt", str(int(ay_df[say_col].sum())))
+m1.metric("Toplam Sismik Kayıt", str(int(ay_df[say_col].sum())))
 if not ay_df.empty:
   zirve = ay_df.loc[ay_df[say_col].idxmax()]
   son = ay_df.iloc[-1]
   m2.metric(
-      "En Yoğun Ay", str(zirve[ay_col]) + " (" + str(int(zirve[say_col])) + ")"
+      "En Yoğun Dönem",
+      str(zirve[ay_col]) + " (" + str(int(zirve[say_col])) + ")",
   )
   m3.metric("Son Dönem", str(son[ay_col]) + " (" + str(int(son[say_col])) + ")")
 
@@ -163,14 +152,14 @@ grafik = (
 )
 st.altair_chart(grafik, width="stretch")
 
-st.subheader("Sismik Kümeleme ve Uzamsal Dağılım")
+st.subheader("Sismik Kümeleme ve Yüksek Detaylı Uzamsal Dağılım")
 katman_sec = st.radio(
-    "Altlık Harita Modu",
-    ["Yüksek Çözünürlüklü Uydu", "Vektör Sokak Haritası"],
+    "CBS Altlık Haritası",
+    ["Detaylı Uydu (Yeryüzü & Sokaklar)", "Vektör Şehir & Yol Haritası"],
     horizontal=True,
 )
 buyut = st.checkbox("Tam Ekran Analiz Modunu Aç", value=False)
-yukseklik = 750 if buyut else 480
+yukseklik = 750 if buyut else 500
 
 if len(filt_df) > 0:
   db = DBSCAN(eps=10 / 6371.0, min_samples=10, metric="haversine").fit(
@@ -179,26 +168,27 @@ if len(filt_df) > 0:
   filt_df["cluster"] = db.labels_
 
   palet = [
-      [239, 68, 68, 210],
-      [59, 130, 246, 210],
-      [16, 185, 129, 210],
-      [245, 158, 11, 210],
-      [168, 85, 247, 210],
-      [236, 72, 153, 210],
+      [239, 68, 68, 220],
+      [59, 130, 246, 220],
+      [16, 185, 129, 220],
+      [245, 158, 11, 220],
+      [168, 85, 247, 220],
+      [236, 72, 153, 220],
   ]
   filt_df["renk"] = filt_df["cluster"].apply(
-      lambda k: [100, 116, 139, 150]
+      lambda k: [100, 116, 139, 180]
       if k == -1
       else palet[int(k) % len(palet)]
   )
   filt_df["elev"] = np.clip(
-      (filt_df["magnitude"].fillna(1.0) ** 2) * 500, 1000, 8000
+      (filt_df["magnitude"].fillna(1.0) ** 2.2) * 600, 1000, 10000
   )
   filt_df["yaricap"] = np.clip(
-      filt_df["magnitude"].fillna(1.0) * 1500, 2000, 15000
+      filt_df["magnitude"].fillna(1.0) * 1800, 2500, 18000
   )
 
-  if katman_sec == "Yüksek Çözünürlüklü Uydu":
+  if katman_sec == "Detaylı Uydu (Yeryüzü & Sokaklar)":
+    # Google Earth benzeri yüksek detaylı uydu katmanı
     tile_layer = pdk.Layer(
         "TileLayer",
         data=(
@@ -208,6 +198,16 @@ if len(filt_df) > 0:
         min_zoom=0,
         max_zoom=19,
         tile_size=256,
+    )
+    # Sokak & İdari sınır overlay katmanı
+    label_layer = pdk.Layer(
+        "TileLayer",
+        data=(
+            "https://services.arcgisonline.com/ArcGIS/rest/services/"
+            "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
+        ),
+        min_zoom=0,
+        max_zoom=19,
     )
     scatter = pdk.Layer(
         "ColumnLayer",
@@ -220,34 +220,42 @@ if len(filt_df) > 0:
         pickable=True,
         extruded=True,
     )
-    layers = [tile_layer, scatter]
+    layers = [tile_layer, label_layer, scatter]
   else:
-    layers = [
-        pdk.Layer(
-            "ScatterplotLayer",
-            data=filt_df,
-            get_position=["longitude", "latitude"],
-            get_radius="yaricap",
-            get_fill_color="renk",
-            pickable=True,
-            stroked=True,
-            get_line_color=[255, 255, 255, 150],
-            line_width_min_pixels=1,
-        )
-    ]
+    tile_layer = pdk.Layer(
+        "TileLayer",
+        data=(
+            "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        ),
+        min_zoom=0,
+        max_zoom=19,
+        subdomains="abcd",
+    )
+    scatter = pdk.Layer(
+        "ScatterplotLayer",
+        data=filt_df,
+        get_position=["longitude", "latitude"],
+        get_radius="yaricap",
+        get_fill_color="renk",
+        pickable=True,
+        stroked=True,
+        get_line_color=[255, 255, 255, 200],
+        line_width_min_pixels=1,
+    )
+    layers = [tile_layer, scatter]
 
   view = pdk.ViewState(
       latitude=float(filt_df["latitude"].mean()),
       longitude=float(filt_df["longitude"].mean()),
       zoom=7,
-      pitch=45,
-      bearing=10,
+      pitch=40,
+      bearing=15,
   )
 
   tooltip = {
       "html": (
-          "<b>CBS Küme ID:</b> {cluster}<br/><b>Moment Büyüklüğü:"
-          " {magnitude} Mw</b><br/><b>Odak Derinliği:</b> {depth} km"
+          "<b>CBS Küme:</b> {cluster}<br/><b>Moment Büyüklüğü:</b> {magnitude}"
+          " Mw<br/><b>Derinlik:</b> {depth} km"
       ),
       "style": {"backgroundColor": "#0f172a", "color": "#f8fafc"},
   }
@@ -255,13 +263,12 @@ if len(filt_df) > 0:
   deck = pdk.Deck(
       layers=layers,
       initial_view_state=view,
-      map_style="dark" if katman_sec != "Gelişmiş Uydu" else None,
       tooltip=tooltip,
   )
   st.pydeck_chart(deck, height=yukseklik, width="stretch")
 
   if buyut:
-    st.write("### Sismik Kayıt Veri Seti Detayı")
+    st.write("### Sismik Ham Veri Modeli")
     cols = [
         c
         for c in [
@@ -350,4 +357,3 @@ with st.expander("Toplu Saha Verisi Entegrasyonu (Manuel Girdi)"):
     if hatali:
       st.error("Doğrulama Hataları: " + " | ".join(hatali))
 
-     
