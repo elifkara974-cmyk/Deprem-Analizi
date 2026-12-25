@@ -28,48 +28,6 @@ TR_KOLONLAR = {
     "cluster": "Küme",
 }
 
-TARIH_ADAYLARI = [
-    "time",
-    "date",
-    "tarih",
-    "event_time",
-    "timestamp",
-    "Date",
-    "Tarih",
-    "Oluş Tarihi",
-    "olus_tarihi",
-]
-
-
-def guvenli_tarih_serisi(series: pd.Series) -> pd.Series:
-  parsed = pd.to_datetime(series, errors="coerce", utc=True)
-  return parsed.dt.tz_localize(None)
-
-
-def tarih_sutunu_hazirla(veri: pd.DataFrame) -> tuple[pd.DataFrame, str | None]:
-  d = veri.copy()
-  adaylar = [c for c in TARIH_ADAYLARI if c in d.columns]
-  ek_adaylar = [
-      c
-      for c in d.columns
-      if c not in adaylar
-      and any(
-          k in c.lower()
-          for k in ["tarih", "date", "time", "zaman", "olus", "timestamp"]
-      )
-  ]
-  tum_adaylar = adaylar + ek_adaylar
-  if not tum_adaylar:
-    return d, None
-
-  birlesik_tarih = pd.Series(pd.NaT, index=d.index, dtype="datetime64[ns]")
-  for col in tum_adaylar:
-    birlesik_tarih = birlesik_tarih.fillna(guvenli_tarih_serisi(d[col]))
-
-  d["time"] = birlesik_tarih
-  return d, "time"
-
-
 st.title("Ege Bölgesi Deprem Analizi ve Kümeleme Paneli")
 st.caption(
     "Kaynak: AFAD Açık Veri Servisi (deprem.afad.gov.tr, son 7 gün,"
@@ -115,7 +73,7 @@ def afad_cek():
     if c in d.columns:
       d[c] = pd.to_numeric(d[c], errors="coerce")
   if "time" in d.columns:
-    d["time"] = guvenli_tarih_serisi(d["time"])
+    d["time"] = pd.to_datetime(d["time"], errors="coerce")
   return d.dropna(subset=["latitude", "longitude", "magnitude"])
 
 
@@ -125,7 +83,20 @@ except Exception as e:
   st.error(f"Yerel CSV dosyaları okunamadı: {e}")
   st.stop()
 
-df, t_col = tarih_sutunu_hazirla(df)
+tarih_adaylari = [
+    "time",
+    "date",
+    "tarih",
+    "event_time",
+    "timestamp",
+    "Date",
+    "Tarih",
+    "Oluş Tarihi",
+    "olus_tarihi",
+]
+t_col = next((c for c in tarih_adaylari if c in df.columns), None)
+if t_col:
+  df[t_col] = pd.to_datetime(df[t_col], errors="coerce")
 
 st.sidebar.header("Filtreler ve Veri")
 if st.sidebar.button("Önbelleği Temizle ve Yenile"):
@@ -137,12 +108,10 @@ if afad_aktif:
   try:
     yeni = afad_cek()
     if not yeni.empty:
-      yeni, _ = tarih_sutunu_hazirla(yeni)
       birlesik = pd.concat([df, yeni], ignore_index=True)
-      birlesik, t_col = tarih_sutunu_hazirla(birlesik)
       dup_cols = [
           c
-          for c in [t_col, "latitude", "longitude", "magnitude"]
+          for c in [t_col, "time", "latitude", "longitude", "magnitude"]
           if c and c in birlesik.columns
       ]
       if dup_cols:
@@ -267,8 +236,7 @@ else:
 
   map_df = filt_df.copy()
   if t_col and t_col in map_df.columns:
-    dt_map = guvenli_tarih_serisi(map_df[t_col])
-    map_df["zaman_str"] = dt_map.dt.strftime("%Y-%m-%d %H:%M:%S").fillna("-")
+    map_df["zaman_str"] = map_df[t_col].astype(str)
   else:
     map_df["zaman_str"] = "-"
   if "depth" not in map_df.columns:
@@ -289,4 +257,157 @@ else:
   ]
   if "location" in map_df.columns:
     keep_cols.append("location")
-  map_payload = map_df
+  map_payload = map_df[keep_cols].to_dict(orient="records")
+
+  layers = []
+  map_style = "light"
+  if katman_sec == "Uydu (Esri)":
+    layers.append(
+        pdk.Layer(
+            "TileLayer",
+            data=(
+                "https://server.arcgisonline.com/ArcGIS/rest/services/"
+                "World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            ),
+            min_zoom=0,
+            max_zoom=19,
+            tile_size=256,
+        )
+    )
+    map_style = None
+
+  if cizim_modu == "3D Sütun":
+    layers.append(
+        pdk.Layer(
+            "ColumnLayer",
+            data=map_payload,
+            get_position=["longitude", "latitude"],
+            get_elevation="elev",
+            elevation_scale=1,
+            radius="yaricap",
+            get_fill_color="renk",
+            pickable=True,
+            extruded=True,
+        )
+    )
+  else:
+    layers.append(
+        pdk.Layer(
+            "ScatterplotLayer",
+            data=map_payload,
+            get_position=["longitude", "latitude"],
+            get_radius="yaricap",
+            get_fill_color="renk",
+            pickable=True,
+            stroked=True,
+            get_line_color=[255, 255, 255, 220],
+            line_width_min_pixels=1,
+        )
+    )
+
+  view = pdk.ViewState(
+      latitude=float(map_df["latitude"].mean()),
+      longitude=float(map_df["longitude"].mean()),
+      zoom=6.5,
+      pitch=35 if cizim_modu == "3D Sütun" else 0,
+  )
+  tooltip = {
+      "html": (
+          "<b>Küme:</b> {cluster}<br/><b>Büyüklük:</b> {mag_str}"
+          " Mw<br/><b>Derinlik:</b> {depth_str} km<br/><b>Zaman:</b>"
+          " {zaman_str}"
+      ),
+      "style": {"backgroundColor": "#0f172a", "color": "#f8fafc"},
+  }
+  deck = pdk.Deck(
+      layers=layers,
+      initial_view_state=view,
+      map_style=map_style,
+      tooltip=tooltip,
+  )
+  st.pydeck_chart(deck, height=yukseklik, use_container_width=True)
+
+  kume_say = filt_df[filt_df["cluster"] != -1]["cluster"].nunique()
+  gurultu_say = int((filt_df["cluster"] == -1).sum())
+  st.caption(
+      f"Aktif küme sayısı: {kume_say} | Gürültü (-1) kayıt: {gurultu_say}"
+  )
+
+  if buyut:
+    cols = [
+        c
+        for c in [
+            t_col,
+            "location",
+            "latitude",
+            "longitude",
+            "magnitude",
+            "depth",
+            "cluster",
+        ]
+        if c and c in filt_df.columns
+    ]
+    goster_detay = filt_df[cols].rename(columns=TR_KOLONLAR)
+    st.dataframe(goster_detay, use_container_width=True, hide_index=True)
+
+st.subheader("Son Depremler")
+adet = st.selectbox("Gösterilecek kayıt sayısı", [10, 20, 50], index=0)
+son_df = (
+    df.sort_values(by=t_col, ascending=False).head(adet)
+    if t_col
+    else df.tail(adet).iloc[::-1]
+)
+g_cols = [
+    c
+    for c in [t_col, "location", "latitude", "longitude", "magnitude", "depth"]
+    if c and c in son_df.columns
+]
+goster_son = son_df[g_cols if g_cols else son_df.columns].rename(
+    columns=TR_KOLONLAR
+)
+st.dataframe(goster_son, use_container_width=True, hide_index=True)
+
+with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
+  st.caption("Biçim: tarih, enlem, boylam, büyüklük, derinlik")
+  toplu_metin = st.text_area(
+      "Deprem Satırları",
+      height=130,
+      placeholder=(
+          "2026-12-10 14:20:00, 38.4200, 27.1400, 3.2, 11.0\n2026-12-10"
+          " 15:10:00, 37.8500, 29.1000, 2.8, 8.5"
+      ),
+  )
+  if st.button("Yapıştırılan Satırları Ekle"):
+    eklenen, hatali = [], []
+    for sira, satir in enumerate(toplu_metin.strip().splitlines(), start=1):
+      if not satir.strip():
+        continue
+      parcalar = [
+          p.strip() for p in satir.replace(";", ",").split(",") if p.strip()
+      ]
+      if len(parcalar) < 4:
+        hatali.append(f"Satır {sira}: eksik alan")
+        continue
+      try:
+        dt_val = pd.to_datetime(parcalar[0], errors="raise")
+        kayit = {
+            "latitude": float(parcalar[1]),
+            "longitude": float(parcalar[2]),
+            "magnitude": float(parcalar[3]),
+            "depth": float(parcalar[4]) if len(parcalar) >= 5 else np.nan,
+        }
+        kayit[t_col if t_col else "time"] = dt_val
+        eklenen.append(kayit)
+      except Exception:
+        hatali.append(f"Satır {sira}: biçim hatası")
+    if eklenen:
+      guncel_df = pd.concat(
+          [df, pd.DataFrame(eklenen)], ignore_index=True
+      )
+      guncel_df.to_csv("islenmis_deprem_verileri.csv", index=False)
+      st.cache_data.clear()
+      st.success(f"{len(eklenen)} satır eklendi (oturum/yerel CSV).")
+    else:
+      st.warning("Eklenecek geçerli satır bulunamadı.")
+    if hatali:
+      st.error("Atlanan satırlar: " + " | ".join(hatali))
