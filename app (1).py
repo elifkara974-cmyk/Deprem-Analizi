@@ -28,6 +28,44 @@ TR_KOLONLAR = {
     "cluster": "Küme",
 }
 
+TARIH_ADAYLARI = [
+    "time",
+    "date",
+    "tarih",
+    "event_time",
+    "timestamp",
+    "Date",
+    "Tarih",
+    "Oluş Tarihi",
+    "olus_tarihi",
+]
+
+
+def tarih_sutunu_hazirla(veri: pd.DataFrame) -> tuple[pd.DataFrame, str | None]:
+  d = veri.copy()
+  adaylar = [c for c in TARIH_ADAYLARI if c in d.columns]
+  ek_adaylar = [
+      c
+      for c in d.columns
+      if c not in adaylar
+      and any(
+          k in c.lower()
+          for k in ["tarih", "date", "time", "zaman", "olus", "timestamp"]
+      )
+  ]
+  tum_adaylar = adaylar + ek_adaylar
+  if not tum_adaylar:
+    return d, None
+
+  birlesik_tarih = pd.Series(pd.NaT, index=d.index, dtype="datetime64[ns]")
+  for col in tum_adaylar:
+    parsed = pd.to_datetime(d[col], errors="coerce")
+    birlesik_tarih = birlesik_tarih.fillna(parsed)
+
+  d["time"] = birlesik_tarih
+  return d, "time"
+
+
 st.title("Ege Bölgesi Deprem Analizi ve Kümeleme Paneli")
 st.caption(
     "Kaynak: AFAD Açık Veri Servisi (deprem.afad.gov.tr, son 7 gün,"
@@ -83,20 +121,7 @@ except Exception as e:
   st.error(f"Yerel CSV dosyaları okunamadı: {e}")
   st.stop()
 
-tarih_adaylari = [
-    "time",
-    "date",
-    "tarih",
-    "event_time",
-    "timestamp",
-    "Date",
-    "Tarih",
-    "Oluş Tarihi",
-    "olus_tarihi",
-]
-t_col = next((c for c in tarih_adaylari if c in df.columns), None)
-if t_col:
-  df[t_col] = pd.to_datetime(df[t_col], errors="coerce")
+df, t_col = tarih_sutunu_hazirla(df)
 
 st.sidebar.header("Filtreler ve Veri")
 if st.sidebar.button("Önbelleği Temizle ve Yenile"):
@@ -108,10 +133,12 @@ if afad_aktif:
   try:
     yeni = afad_cek()
     if not yeni.empty:
+      yeni, _ = tarih_sutunu_hazirla(yeni)
       birlesik = pd.concat([df, yeni], ignore_index=True)
+      birlesik, t_col = tarih_sutunu_hazirla(birlesik)
       dup_cols = [
           c
-          for c in [t_col, "time", "latitude", "longitude", "magnitude"]
+          for c in [t_col, "latitude", "longitude", "magnitude"]
           if c and c in birlesik.columns
       ]
       if dup_cols:
@@ -236,7 +263,7 @@ else:
 
   map_df = filt_df.copy()
   if t_col and t_col in map_df.columns:
-    map_df["zaman_str"] = map_df[t_col].astype(str)
+    map_df["zaman_str"] = map_df[t_col].dt.strftime("%Y-%m-%d %H:%M:%S").fillna("-")
   else:
     map_df["zaman_str"] = "-"
   if "depth" not in map_df.columns:
@@ -334,6 +361,9 @@ else:
   )
 
   if buyut:
+    detay_df = filt_df.copy()
+    if t_col and t_col in detay_df.columns:
+      detay_df[t_col] = detay_df[t_col].dt.strftime("%Y-%m-%d %H:%M:%S").fillna("-")
     cols = [
         c
         for c in [
@@ -345,69 +375,7 @@ else:
             "depth",
             "cluster",
         ]
-        if c and c in filt_df.columns
+        if c and c in detay_df.columns
     ]
-    goster_detay = filt_df[cols].rename(columns=TR_KOLONLAR)
-    st.dataframe(goster_detay, use_container_width=True, hide_index=True)
-
-st.subheader("Son Depremler")
-adet = st.selectbox("Gösterilecek kayıt sayısı", [10, 20, 50], index=0)
-son_df = (
-    df.sort_values(by=t_col, ascending=False).head(adet)
-    if t_col
-    else df.tail(adet).iloc[::-1]
-)
-g_cols = [
-    c
-    for c in [t_col, "location", "latitude", "longitude", "magnitude", "depth"]
-    if c and c in son_df.columns
-]
-goster_son = son_df[g_cols if g_cols else son_df.columns].rename(
-    columns=TR_KOLONLAR
-)
-st.dataframe(goster_son, use_container_width=True, hide_index=True)
-
-with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
-  st.caption("Biçim: tarih, enlem, boylam, büyüklük, derinlik")
-  toplu_metin = st.text_area(
-      "Deprem Satırları",
-      height=130,
-      placeholder=(
-          "2026-12-10 14:20:00, 38.4200, 27.1400, 3.2, 11.0\n2026-12-10"
-          " 15:10:00, 37.8500, 29.1000, 2.8, 8.5"
-      ),
-  )
-  if st.button("Yapıştırılan Satırları Ekle"):
-    eklenen, hatali = [], []
-    for sira, satir in enumerate(toplu_metin.strip().splitlines(), start=1):
-      if not satir.strip():
-        continue
-      parcalar = [
-          p.strip() for p in satir.replace(";", ",").split(",") if p.strip()
-      ]
-      if len(parcalar) < 4:
-        hatali.append(f"Satır {sira}: eksik alan")
-        continue
-      try:
-        dt_val = pd.to_datetime(parcalar[0], errors="raise")
-        kayit = {
-            "latitude": float(parcalar[1]),
-            "longitude": float(parcalar[2]),
-            "magnitude": float(parcalar[3]),
-            "depth": float(parcalar[4]) if len(parcalar) >= 5 else np.nan,
-        }
-        kayit[t_col if t_col else "time"] = dt_val
-        eklenen.append(kayit)
-      except Exception:
-        hatali.append(f"Satır {sira}: biçim hatası")
-    if eklenen:
-      guncel_df = pd.concat(
-          [df, pd.DataFrame(eklenen)], ignore_index=True
-      )
-      guncel_df.to_csv("islenmis_deprem_verileri.csv", index=False)
-      st.cache_data.clear()
-      st.success(f"{len(eklenen)} satır eklendi (oturum/yerel CSV).")
-    else:
-      st.warning("Eklenecek geçerli satır bulunamadı.")
-    if hatali:
-      st.error("Atlanan satırlar: " + " | ".join(hatali))
+    goster_detay = detay_df[cols].rename(columns=TR_KOLONLAR)
+    st.dataframe(g
