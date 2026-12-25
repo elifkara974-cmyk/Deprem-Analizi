@@ -92,32 +92,30 @@ tarih_adaylari = [
     "Date",
     "Tarih",
     "Oluş Tarihi",
-# Tarih sütununu kesin olarak 'time' altında topla
-if t_col and t_col != "time":
-  if "time" in df.columns:
-    df["time"] = df["time"].fillna(df[t_col])
-  else:
-    df["time"] = df[t_col]
+    "olus_tarihi",
+]
+t_col = next((c for c in tarih_adaylari if c in df.columns), None)
+if t_col:
+  df[t_col] = pd.to_datetime(df[t_col], errors="coerce")
 
-# Hâlâ 'time' yoksa adı 'tarih' veya 'date' içeren ilk sütunu al
-if "time" not in df.columns:
-  bulunan = next(
-      (
+st.sidebar.header("Filtreler ve Veri")
+if st.sidebar.button("Önbelleği Temizle ve Yenile"):
+  st.cache_data.clear()
+  st.rerun()
+
+afad_aktif = st.sidebar.checkbox("AFAD otomatik veri çek (7 gün)", value=True)
+if afad_aktif:
+  try:
+    yeni = afad_cek()
+    if not yeni.empty:
+      birlesik = pd.concat([df, yeni], ignore_index=True)
+      dup_cols = [
           c
-          for c in df.columns
-          if any(
-              k in c.lower()
-              for k in ["tarih", "date", "time", "zaman", "olus"]
-          )
-      ),
-      None,
-  )
-  if bulunan:
-    df["time"] = pd.to_datetime(df[bulunan], errors="coerce")
-
-if "time" in df.columns:
-  df["time"] = pd.to_datetime(df["time"], errors="coerce")
-  t_col = "time"
+          for c in [t_col, "time", "latitude", "longitude", "magnitude"]
+          if c and c in birlesik.columns
+      ]
+      if dup_cols:
+        birlesik = birlesik.drop_duplicates(subset=dup_cols, keep="last")
       df = birlesik
   except Exception as e:
     st.sidebar.warning(f"AFAD senkronizasyonu atlandı: {e}")
@@ -413,30 +411,3 @@ with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
       st.warning("Eklenecek geçerli satır bulunamadı.")
     if hatali:
       st.error("Atlanan satırlar: " + " | ".join(hatali))
-        # Tarih sütununu kesin olarak 'time' altında topla
-if t_col and t_col != "time":
-  if "time" in df.columns:
-    df["time"] = df["time"].fillna(df[t_col])
-  else:
-    df["time"] = df[t_col]
-
-# Hâlâ 'time' yoksa adı 'tarih' veya 'date' içeren ilk sütunu al
-if "time" not in df.columns:
-  bulunan = next(
-      (
-          c
-          for c in df.columns
-          if any(
-              k in c.lower()
-              for k in ["tarih", "date", "time", "zaman", "olus"]
-          )
-      ),
-      None,
-  )
-  if bulunan:
-    df["time"] = pd.to_datetime(df[bulunan], errors="coerce")
-
-if "time" in df.columns:
-  df["time"] = pd.to_datetime(df["time"], errors="coerce")
-  t_col = "time"
- 
