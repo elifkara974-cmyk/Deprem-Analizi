@@ -411,3 +411,29 @@ with st.expander("Toplu Manuel Veri Yapıştır (5 Satır / İsteğe Bağlı)"):
       st.warning("Eklenecek geçerli satır bulunamadı.")
     if hatali:
       st.error("Atlanan satırlar: " + " | ".join(hatali))
+        # Tarih sütununu kesin olarak 'time' altında topla
+if t_col and t_col != "time":
+  if "time" in df.columns:
+    df["time"] = df["time"].fillna(df[t_col])
+  else:
+    df["time"] = df[t_col]
+
+# Hâlâ 'time' yoksa adı 'tarih' veya 'date' içeren ilk sütunu al
+if "time" not in df.columns:
+  bulunan = next(
+      (
+          c
+          for c in df.columns
+          if any(
+              k in c.lower()
+              for k in ["tarih", "date", "time", "zaman", "olus"]
+          )
+      ),
+      None,
+  )
+  if bulunan:
+    df["time"] = pd.to_datetime(df[bulunan], errors="coerce")
+
+if "time" in df.columns:
+  df["time"] = pd.to_datetime(df["time"], errors="coerce")
+  t_col = "time"
