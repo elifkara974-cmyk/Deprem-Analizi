@@ -437,3 +437,21 @@ if "time" not in df.columns:
 if "time" in df.columns:
   df["time"] = pd.to_datetime(df["time"], errors="coerce")
   t_col = "time"
+    st.subheader("Son Depremler")
+adet = st.selectbox("Gösterilecek kayıt sayısı", [10, 20, 50], index=0)
+
+if t_col and t_col in df.columns:
+  son_df = df.sort_values(by=t_col, ascending=False).head(adet).copy()
+  son_df[t_col] = son_df[t_col].dt.strftime("%Y-%m-%d %H:%M:%S")
+else:
+  son_df = df.tail(adet).iloc[::-1].copy()
+
+g_cols = [
+    c
+    for c in [t_col, "location", "latitude", "longitude", "magnitude", "depth"]
+    if c and c in son_df.columns
+]
+goster_son = son_df[g_cols if g_cols else son_df.columns].rename(
+    columns=TR_KOLONLAR
+)
+st.dataframe(goster_son, use_container_width=True, hide_index=True)
