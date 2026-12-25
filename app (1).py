@@ -378,4 +378,4 @@ else:
         if c and c in detay_df.columns
     ]
     goster_detay = detay_df[cols].rename(columns=TR_KOLONLAR)
-    st.dataframe(g
+    st.dataframe(goster_detay, use_container_width=True, hide_index=True)
